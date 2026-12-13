@@ -1,0 +1,474 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+readonly APP_ID=412830
+readonly INSTALLER=SGHD_VietPatch_Installer.exe
+readonly UNINSTALLER=UninstallGero.exe
+readonly PROTONTRICKS_FLATPAK=com.github.Matoking.protontricks
+readonly LAUNCH_OPTIONS='WINEDLLOVERRIDES="winmm=n,b" %command%'
+readonly STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/gerosaga-linux-bridge"
+
+gui=false
+steam_root=''
+game_dir=''
+library_dir=''
+prefix=''
+log_file=''
+backend=''
+runner=()
+
+usage() {
+    cat <<'EOF'
+Gero Saga Linux Bridge — STEINS;GATE HD (Steam)
+
+  gerosaga-linux-bridge                        Mở giao diện
+  gerosaga-linux-bridge install <thư-mục-cài>   Mở bộ cài đã giải nén
+  gerosaga-linux-bridge configure              Cấu hình Proton cho bản vá đã cài
+  gerosaga-linux-bridge uninstall              Mở trình gỡ cài đặt
+  gerosaga-linux-bridge doctor                 Kiểm tra Steam, Proton và patch
+
+Đặt STEAM_DIR nếu thư mục Steam nằm ngoài các vị trí mặc định.
+EOF
+}
+
+notify() {
+    printf '%s\n' "$1"
+    if $gui; then
+        zenity --info --no-markup --title='Gero Saga Linux Bridge' --width=520 --text="$1" || true
+    fi
+}
+
+fail() {
+    printf '%s\n' "$1" >&2
+    if $gui; then
+        zenity --error --no-markup --title='Gero Saga Linux Bridge' --width=520 --text="$1" || true
+    fi
+    exit 1
+}
+
+find_steam_root() {
+    local candidate
+    local candidates=("$HOME/.steam/root" "$HOME/.steam/steam" "${XDG_DATA_HOME:-$HOME/.local/share}/Steam")
+    if [[ -n ${STEAM_DIR:-} ]]; then
+        candidates=("$STEAM_DIR")
+    fi
+    for candidate in "${candidates[@]}"; do
+        if [[ -d "$candidate/steamapps" ]]; then
+            steam_root=$(realpath -- "$candidate")
+            return 0
+        fi
+    done
+    return 1
+}
+
+# Steam puts quoted key/value pairs on one line in these two files.
+# Decode the escaped characters used in path values without evaluating the text.
+vdf_values() {
+    local file=$1 keys=$2
+    [[ -r $file ]] || return 0
+    awk -v keys="$keys" '
+        match($0, /^[[:space:]]*"[^"]+"[[:space:]]+"/) {
+            key = substr($0, 1, RLENGTH)
+            sub(/^[[:space:]]*"/, "", key)
+            sub(/".*/, "", key)
+            if (tolower(key) !~ keys) next
+
+            rest = substr($0, RLENGTH + 1)
+            if (!match(rest, /^([^"\\]|\\.)*"/)) next
+            value = substr(rest, 1, RLENGTH - 1)
+            for (i = 1; i <= length(value); i++) {
+                char = substr(value, i, 1)
+                next_char = substr(value, i + 1, 1)
+                if (char == "\\" && (next_char == "\\" || next_char == "\"")) {
+                    char = next_char
+                    i++
+                }
+                printf "%s", char
+            }
+            printf "\n"
+        }
+    ' "$file"
+}
+
+find_game() {
+    local library manifest install_dir candidate
+    local -a libraries=("$steam_root")
+    mapfile -t -O 1 libraries < <(vdf_values "$steam_root/steamapps/libraryfolders.vdf" '^(path|[0-9]+)$')
+
+    for library in "${libraries[@]}"; do
+        [[ $library == /* && -d $library ]] || continue
+        manifest="$library/steamapps/appmanifest_${APP_ID}.acf"
+        install_dir=$(vdf_values "$manifest" '^installdir$')
+        [[ -n $install_dir && $install_dir != '.' && $install_dir != '..' && $install_dir != */* ]] || continue
+        candidate="$library/steamapps/common/$install_dir"
+        if [[ -f "$candidate/Game.exe" && -d "$candidate/USRDIR" ]]; then
+            library_dir=$(realpath -- "$library")
+            game_dir=$(realpath -- "$candidate")
+            return 0
+        fi
+    done
+    return 1
+}
+
+find_prefix() {
+    local compat_data=${STEAM_COMPAT_DATA_PATH:-}
+    local candidate
+    if [[ -n $compat_data ]]; then
+        candidate="$compat_data/pfx"
+        if [[ $candidate == /* && -f "$candidate/system.reg" ]]; then
+            prefix=$(realpath -- "$candidate")
+            return 0
+        fi
+        return 1
+    fi
+    for candidate in "$library_dir" "$steam_root"; do
+        candidate="$candidate/steamapps/compatdata/$APP_ID/pfx"
+        if [[ -f "$candidate/system.reg" ]]; then
+            prefix=$(realpath -- "$candidate")
+            return 0
+        fi
+    done
+    return 1
+}
+
+find_runner() {
+    if command -v protontricks-launch >/dev/null 2>&1; then
+        backend='Protontricks (gói hệ thống)'
+        runner=(protontricks-launch)
+    elif command -v flatpak >/dev/null 2>&1 && flatpak info "$PROTONTRICKS_FLATPAK" >/dev/null 2>&1; then
+        backend='Protontricks (Flatpak)'
+        runner=(flatpak run)
+    else
+        return 1
+    fi
+}
+
+find_installation() {
+    find_steam_root || fail 'Không tìm thấy Steam native. Nếu Steam dùng thư mục khác, đặt biến STEAM_DIR rồi chạy lại.'
+    find_game || fail 'Không tìm thấy STEINS;GATE HD (Steam App ID 412830). Kiểm tra game và Steam library trong Steam.'
+    find_prefix || fail 'Chưa có Proton prefix của game. Chọn Proton trong Steam → Properties → Compatibility, mở game một lần rồi thoát.'
+}
+
+require_runner() {
+    find_runner || fail 'Chưa có Protontricks. Trên Steam Deck, mở Discover trong Desktop Mode và cài Protontricks. Trên Linux desktop, cài Protontricks từ trình quản lý gói hoặc Flathub.'
+}
+
+init_log() {
+    mkdir -p -- "$STATE_DIR" || fail "Không thể tạo thư mục log: $STATE_DIR"
+    log_file=$(mktemp -- "$STATE_DIR/bridge-XXXXXXXX.log") || fail 'Không thể tạo log.'
+    printf 'Steam: %s\nGame: %s\nPrefix: %s\nRunner: %s\n' \
+        "$steam_root" "$game_dir" "$prefix" "$backend" >> "$log_file"
+}
+
+run_protontricks() {
+    local frontend=$1 source_dir=$2
+    shift 2
+    local -a command=("$frontend")
+
+    if [[ ${runner[0]} == flatpak ]]; then
+        command=(flatpak run)
+        if [[ -n $source_dir && $source_dir != "$game_dir" ]]; then
+            command+=("--filesystem=$source_dir:ro")
+        fi
+        # Protontricks reads Steam manifests and may find Proton in the game library.
+        command+=("--filesystem=$steam_root" "--filesystem=$library_dir" "--filesystem=$game_dir")
+        command+=("--filesystem=${prefix%/pfx}" "--env=STEAM_DIR=$steam_root"
+                  "--env=STEAM_COMPAT_DATA_PATH=${prefix%/pfx}" "--command=$frontend" "$PROTONTRICKS_FLATPAK")
+    fi
+    STEAM_DIR="$steam_root" STEAM_COMPAT_DATA_PATH="${prefix%/pfx}" "${command[@]}" "$@"
+}
+
+run_windows_program() {
+    local executable=$1
+    shift
+    printf 'Executable: %s\n' "$executable" >> "$log_file"
+    printf 'Log: %s\n' "$log_file"
+    run_protontricks protontricks-launch "${executable%/*}" --appid "$APP_ID" "$executable" "$@" >> "$log_file" 2>&1
+}
+
+windows_game_path() {
+    printf 'Z:%s\n' "${game_dir//\//\\}"
+}
+
+# The current installer reads LAST_GAME_PATH. Seed it on first use and leave
+# existing settings alone. The hard link makes creating the file atomic.
+prefill_game_path() {
+    local target="$prefix/drive_c/users/steamuser/AppData/Local/GeroSaga/SGHD"
+    local resolved temp value z_drive
+    z_drive=$(realpath -e -- "$prefix/dosdevices/z:" 2>/dev/null) || return 0
+    [[ $z_drive == / && -d "$prefix/drive_c/users/steamuser/AppData/Local" ]] || return 0
+    resolved=$(realpath -m -- "$target") || return 0
+    [[ $resolved == "$target" && ! -e "$target/settings.json" && ! -L "$target/settings.json" ]] || return 0
+    [[ $game_dir != *[[:cntrl:]]* ]] || return 0
+
+    mkdir -p -- "$target" || return 0
+    temp=$(mktemp -- "$target/.bridge-settings.XXXXXXXX") || return 0
+    value=$(windows_game_path)
+    value=${value//\\/\\\\}
+    value=${value//\"/\\\"}
+    if printf '{"LAST_GAME_PATH":"%s"}\n' "$value" > "$temp" && ln -T -- "$temp" "$target/settings.json" 2>/dev/null; then
+        printf 'Set initial installer path.\n' >> "$log_file"
+    fi
+    rm -f -- "$temp"
+}
+
+patch_files_present() {
+    [[ -d "$game_dir/.gerosaga-SGHD" && -f "$game_dir/$UNINSTALLER" &&
+       -f "$game_dir/Launcher.exe" && -f "$game_dir/GATE/winmm.dll" &&
+       -f "$game_dir/GATE/1_LanguageBarrier.asi" &&
+       -f "$game_dir/GATE/2_g2_Reloaded.Mod.Loader.Bootstrapper.asi" &&
+       -f "$game_dir/reloaded2/Loader/x86/Reloaded.Mod.Loader.dll" ]]
+}
+
+patch_removed() {
+    [[ ! -e "$game_dir/.gerosaga-SGHD" && ! -e "$game_dir/$UNINSTALLER" &&
+       ! -e "$game_dir/GATE/1_LanguageBarrier.asi" &&
+       ! -e "$game_dir/GATE/2_g2_Reloaded.Mod.Loader.Bootstrapper.asi" ]]
+}
+
+override_state_path() {
+    local identity hash
+    identity=$(stat -Lc '%d:%i' -- "$prefix") || return 1
+    hash=$(printf '%s\n%s\n' "$prefix" "$identity" | sha256sum) || return 1
+    printf '%s/winmm-%s\n' "$STATE_DIR" "${hash%% *}"
+}
+
+change_override() (
+    local action=$1 state script output
+    state=$(override_state_path) || return 1
+    flock -w 5 9 || return 1
+    if [[ $action == remove && ! -f $state ]]; then
+        return 0
+    fi
+
+    # Run all registry checks in the same Protontricks session. Only emit a
+    # result marker after Wine has reported and verified the expected state.
+    read -r -d '' script <<'EOF' || true
+key='HKCU\Software\Wine\AppDefaults\Game.exe\DllOverrides'
+read_override() {
+    LC_ALL=C wine reg query "$key" /v winmm 2>/dev/null
+}
+expected_value() {
+    printf '%s\n' "$1" | tr -d '\r' | grep -iqE '^[[:space:]]*winmm[[:space:]]+REG_SZ[[:space:]]+native,builtin[[:space:]]*$'
+}
+wine reg query 'HKCU\Software\Wine' >/dev/null 2>&1 || exit 1
+if value=$(read_override); then
+    if ! expected_value "$value"; then
+        printf 'GEROSAGA_WINMM=conflict\n'
+    elif [ "$action" = remove ]; then
+        wine reg delete "$key" /v winmm /f || exit 1
+        if read_override >/dev/null; then exit 1; fi
+        printf 'GEROSAGA_WINMM=removed\n'
+    else
+        printf 'GEROSAGA_WINMM=existing\n'
+    fi
+elif [ "$action" = remove ]; then
+    printf 'GEROSAGA_WINMM=missing\n'
+else
+    # Decline the overwrite prompt if a value appeared since the query.
+    printf 'n\n' | wine reg add "$key" /v winmm /t REG_SZ /d native,builtin || exit 1
+    value=$(read_override) && expected_value "$value" || exit 1
+    printf 'GEROSAGA_WINMM=created\n'
+fi
+EOF
+    local command_status=0
+    output=$(run_protontricks protontricks '' -c "action=$action
+$script" "$APP_ID" 2>&1) || command_status=$?
+    printf '%s\n' "$output" >> "$log_file"
+    [[ $command_status == 0 ]] || return 1
+
+    case $output in
+        *GEROSAGA_WINMM=created*) printf '%s\n' "$prefix" > "$state" || return 1 ;;
+        *GEROSAGA_WINMM=existing*) ;;
+        *GEROSAGA_WINMM=removed*|*GEROSAGA_WINMM=missing*) rm -f -- "$state" || return 1 ;;
+        *GEROSAGA_WINMM=conflict*)
+            rm -f -- "$state" || return 1
+            if [[ $action == apply ]]; then return 2; fi
+            ;;
+        *) return 1 ;;
+    esac
+) 9>"$STATE_DIR/.winmm.lock"
+
+configure_override() {
+    local result=0
+    change_override apply 2>> "$log_file" || result=$?
+    case $result in
+        0) notify 'Proton đã được cấu hình cho Game.exe. Bấm Play trong Steam.' ;;
+        1) notify "Bridge chưa xác minh được DLL override trong Proton. Bạn có thể thử lại bằng chức năng Cấu hình Proton hoặc dùng Steam Launch Options:
+$LAUNCH_OPTIONS
+Log: $log_file" ;;
+        2) notify "Prefix đã có cấu hình winmm riêng cho Game.exe. Bridge giữ giá trị hiện có. Xem lại cấu hình đó nếu Steam vẫn mở bản tiếng Anh.
+Log: $log_file" ;;
+    esac
+    return "$result"
+}
+
+configure_patch() {
+    find_installation
+    require_runner
+    patch_files_present || fail 'Chưa tìm thấy đủ tệp bản vá. Hãy cài bản Việt hóa trước.'
+    init_log
+    configure_override
+}
+
+install_patch() {
+    local source_dir=$1 file previous=false
+    source_dir=$(realpath -e -- "$source_dir") || fail 'Không tìm thấy thư mục bộ cài đã giải nén.'
+    [[ -d $source_dir ]] || fail 'Hãy chọn thư mục chứa bộ cài đã giải nén.'
+    for file in "$INSTALLER" av_libglesv2.dll libHarfBuzzSharp.dll libSkiaSharp.dll; do
+        [[ -f "$source_dir/$file" && -r "$source_dir/$file" ]] || fail "Thư mục bộ cài thiếu tệp: $file"
+    done
+
+    find_installation
+    require_runner
+    [[ -w $game_dir ]] || fail "Không có quyền ghi vào thư mục game: $game_dir"
+    init_log
+    prefill_game_path
+    if patch_files_present; then previous=true; fi
+
+    notify "Trong màn hình cài đặt, kiểm tra thư mục game là $(windows_game_path).
+Nếu bản cài hiện tùy chọn shortcut Windows và mở launcher sau khi cài, hãy bỏ chọn rồi mở game từ Steam."
+    run_windows_program "$source_dir/$INSTALLER" || fail "Không thể chạy bộ cài. Xem log: $log_file"
+    if ! patch_files_present; then
+        notify "Bộ cài đã đóng nhưng bridge chưa thấy đủ tệp bản vá. Nếu bạn đã bấm Hủy, có thể chạy lại khi sẵn sàng.
+Log: $log_file"
+        return 0
+    fi
+
+    local status='Đã tìm thấy các tệp bản vá trong thư mục game.'
+    if $previous; then
+        status='Bộ cài đã đóng. Thư mục đã có bản vá từ trước. Kiểm tra kết quả lần cài này trong màn hình cài đặt.'
+    fi
+    printf '%s\n' "$status"
+    configure_override || true
+}
+
+run_uninstaller() (
+    local stage windows_path file status=0
+    local library_dir_uninstaller="$game_dir/.gerosaga.uninstaller"
+    local -a libraries=(av_libglesv2.dll libHarfBuzzSharp.dll libSkiaSharp.dll)
+
+    # The shipped uninstaller normally relaunches itself from a temporary copy.
+    # Protontricks waits for the original process to exit, so launch the copy directly.
+    if [[ $(realpath -e -- "$prefix/dosdevices/z:" 2>/dev/null) != / ]]; then
+        printf 'Cannot map the game path through the Z: drive in this prefix.\n' >> "$log_file"
+        return 1
+    fi
+    windows_path=$(windows_game_path)
+    stage=$(mktemp -d -- "${prefix%/pfx}/gerosaga-uninstall-XXXXXXXX") || return 1
+    trap 'rm -rf -- "$stage"' EXIT
+    cp -- "$game_dir/$UNINSTALLER" "$stage/" >> "$log_file" 2>&1 || return 1
+    for file in "${libraries[@]}"; do
+        cp -- "$library_dir_uninstaller/$file" "$stage/" >> "$log_file" 2>&1 || return 1
+    done
+
+    # --uninstall-from-temp expects the original process ID. There is no parent
+    # uninstaller in this flow, so pass a PID outside Wine's allocation range.
+    run_windows_program "$stage/$UNINSTALLER" --uninstall-from-temp "$windows_path" 2147483647 || status=$?
+    printf 'Uninstaller exit status: %s\n' "$status" >> "$log_file"
+    return "$status"
+)
+
+uninstall_patch() {
+    find_installation
+    require_runner
+    init_log
+    if [[ -f "$game_dir/$UNINSTALLER" && -d "$game_dir/.gerosaga-SGHD" ]]; then
+        run_uninstaller || fail "Không thể chạy trình gỡ cài đặt. Xem log: $log_file"
+    elif ! patch_removed; then
+        fail 'Không tìm thấy đủ tệp để mở trình gỡ. Hãy kiểm tra thư mục game.'
+    fi
+
+    if ! patch_removed; then
+        notify "Bản vá vẫn còn trong thư mục game. Nếu bạn đã bấm Hủy thì có thể chạy lại. Nếu màn hình cài đặt đã báo gỡ xong, gửi log bên dưới để kiểm tra.
+Log: $log_file"
+        return 0
+    fi
+    change_override remove 2>> "$log_file" || fail "Bản vá đã được gỡ khỏi thư mục game, nhưng bridge chưa xác minh được việc dọn DLL override. Có thể chạy lại chức năng Gỡ. Log: $log_file"
+    notify "Không còn tệp cài đặt bản vá.
+Log: $log_file"
+}
+
+doctor() {
+    local report status=0
+    if ! find_runner; then
+        backend='chưa tìm thấy'
+        status=1
+    fi
+    if find_steam_root && find_game; then
+        find_prefix || status=1
+    else
+        status=1
+    fi
+
+    report="App ID: $APP_ID
+Steam: ${steam_root:-chưa tìm thấy}
+Game: ${game_dir:-chưa tìm thấy}
+Prefix: ${prefix:-chưa được khởi tạo hoặc chưa tìm thấy}
+Protontricks: $backend
+Log: $STATE_DIR"
+    if patch_files_present; then
+        report+=$'\nBản vá: tìm thấy các tệp cài đặt'
+    else
+        report+=$'\nBản vá: chưa tìm thấy đủ tệp cài đặt'
+    fi
+    if [[ -n $prefix && -f "$prefix/drive_c/users/steamuser/AppData/Local/GeroSaga/SGHD/dotnet/host/fxr/9.0.4/hostfxr.dll" ]]; then
+        report+=$'\nRuntime Reloaded II: tìm thấy hostfxr 9.0.4'
+    else
+        report+=$'\nRuntime Reloaded II: chưa tìm thấy hostfxr 9.0.4'
+    fi
+    notify "$report"
+    return "$status"
+}
+
+menu() {
+    command -v zenity >/dev/null 2>&1 || fail 'Cần Zenity để mở cửa sổ. Chạy với --help để xem các lệnh terminal.'
+    gui=true
+    local action source_dir picker_status=0
+    action=$(zenity --list --radiolist --title='Gero Saga Linux Bridge' \
+        --text='STEINS;GATE HD (Steam)' --width=560 --height=400 \
+        --ok-label='Tiếp tục' --cancel-label='Đóng' --hide-header \
+        --hide-column=3 --print-column=3 \
+        --column='Chọn' --column='Thao tác' --column='Lệnh' \
+        TRUE  'Cài bản Việt hóa' install \
+        FALSE 'Cấu hình Proton cho bản vá đã cài' configure \
+        FALSE 'Kiểm tra cài đặt' doctor \
+        FALSE 'Gỡ bản Việt hóa' uninstall) || return 0
+    case $action in
+        install)
+            source_dir=$(zenity --file-selection --directory --title='Chọn thư mục bộ cài đã giải nén' \
+                --width=720 --height=480) || picker_status=$?
+            case $picker_status in
+                0) install_patch "$source_dir" ;;
+                1) return 0 ;;
+                *) fail "Không thể mở hộp chọn thư mục (Zenity trả mã $picker_status). Hãy xem lỗi trong terminal." ;;
+            esac
+            ;;
+        uninstall) uninstall_patch ;;
+        configure) configure_patch ;;
+        doctor) doctor || true ;;
+        *) fail 'Thao tác không hợp lệ.' ;;
+    esac
+}
+
+case ${1:-} in
+    '') menu ;;
+    -h|--help|help) usage ;;
+    install)
+        [[ $# == 2 ]] || fail 'Cách dùng: gerosaga-linux-bridge install <thư-mục-cài>'
+        install_patch "$2"
+        ;;
+    uninstall)
+        [[ $# == 1 ]] || fail 'Cách dùng: gerosaga-linux-bridge uninstall'
+        uninstall_patch
+        ;;
+    configure)
+        [[ $# == 1 ]] || fail 'Cách dùng: gerosaga-linux-bridge configure'
+        configure_patch
+        ;;
+    doctor)
+        [[ $# == 1 ]] || fail 'Cách dùng: gerosaga-linux-bridge doctor'
+        doctor
+        ;;
+    *) usage >&2; exit 2 ;;
+esac
