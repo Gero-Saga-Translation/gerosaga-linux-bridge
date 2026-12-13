@@ -1,6 +1,6 @@
 # Gero Saga Linux Bridge
 
-Cài và gỡ bản Việt hóa **STEINS;GATE HD** (Steam App ID `412830`) trên Steam Deck và Linux desktop dùng Steam cài native. Bridge mở bộ cài Windows của Gero Saga trong Proton prefix mà Steam dùng cho game.
+Bộ Bash script hỗ trợ cài và gỡ bản Việt hóa của nhóm **Gero Saga** cho **STEINS;GATE HD** (Steam App ID `412830`) trên Steam Deck và Linux desktop dùng Steam cài native.
 
 ## Cài bản Việt hóa
 
