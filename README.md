@@ -4,18 +4,18 @@ Bộ Bash script hỗ trợ cài và gỡ bản Việt hóa của nhóm **Gero S
 
 ## Cài bản Việt hóa
 
-1. Trên Steam Deck, chuyển sang **Desktop Mode**. Cài **Protontricks** từ Discover. Trên Linux desktop, cài Protontricks từ trình quản lý gói hoặc Flathub. Giao diện bridge cần **Zenity**.
+1. Trên Steam Deck, chuyển sang **Desktop Mode**. Cài **Protontricks** từ Discover. Trên Linux desktop, cài Protontricks từ trình quản lý gói hoặc Flathub. Giao diện bridge cần **Zenity** (mặc định đi kèm nếu đã cài Steam).
 2. Trong Steam, cài bản tiếng Anh của **STEINS;GATE**, chọn Proton trong **Properties → Compatibility**, mở game một lần rồi thoát.
 3. Giải nén bộ cài Gero Saga. Bảo đảm thư mục có chứa tệp `SGHD_VietPatch_Installer.exe` và 3 tệp dll.
 4. Mở terminal tại thư mục bridge và chạy `./gerosaga-linux-bridge`. Nếu trình quản lý tệp không giữ quyền thực thi, chạy `bash gerosaga-linux-bridge`.
-5. Chọn **Cài bản Việt hóa** rồi chọn thư mục bộ cài đã giải nén. Kiểm tra đúng thư mục game trong màn hình cài đặt. Nếu màn hình cài đặt hiện các mục tạo shortcut Windows và mở launcher sau khi cài, bỏ chọn chúng.
+5. Chọn **Cài bản Việt hóa** rồi chọn thư mục bộ cài đã giải nén. Kiểm tra đúng thư mục game trong màn hình cài đặt.
 6. Khi bridge báo Proton đã được cấu hình, mở Steam và bấm **Play**. Bridge đặt `winmm` riêng cho `Game.exe` trong prefix để game tự nạp bản vá. Với bản vá đã cài, dùng **Cấu hình Proton cho bản vá đã cài** để áp dụng bước này mà không phải cài lại.
 
 ## Gỡ bản Việt hóa
 
 Thoát game, mở bridge và chọn **Gỡ bản Việt hóa**. Hoàn tất quá trình gỡ cài đặt của `UninstallGero.exe`. Bridge mở trình gỡ từ bản sao tạm và chờ màn hình đóng, rồi dọn giá trị `winmm` do chính nó thêm sau khi xác nhận các tệp bản vá đã được gỡ.
 
-## Dùng terminal
+## Dùng terminal (CLI Mode)
 
 ```bash
 ./gerosaga-linux-bridge install '/đường dẫn/thư mục bộ cài'
