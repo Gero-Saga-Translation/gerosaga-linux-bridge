@@ -3,7 +3,7 @@
 Bộ Bash script hỗ trợ cài và gỡ bản Việt hóa của nhóm **Gero Saga** cho **STEINS;GATE HD** (Steam App ID `412830`) trên Steam Deck và Linux desktop dùng Steam cài native.
 
 ## Cài đặt ban đầu (Setup)
-1. [OPTIONAL - Nếu trên Steam Deck] Chuyển sang [Desktop Mode](https://www.youtube.com/watch?v=FAf2s99-iik).
+1. **[OPTIONAL - Nếu trên Steam Deck]** Chuyển sang [Desktop Mode](https://www.youtube.com/watch?v=FAf2s99-iik).
 2. [Tải bản Việt hóa](#) và [release mới nhất của repo này](https://github.com/Gero-Saga-Translation/gerosaga-linux-bridge/releases).
 <a name="buoc-3"></a>
 3. Giải nén cả hai file vừa tải được trên.
@@ -13,7 +13,7 @@ Bộ Bash script hỗ trợ cài và gỡ bản Việt hóa của nhóm **Gero S
 ## Cài bản Việt hóa
 
 1. Bảo đảm bản đã có **Protontricks**, nếu chưa thì cài **Protontricks** từ Discover. Trên Linux desktop, cài Protontricks từ trình quản lý gói hoặc Flathub.
-2. [OPTIONAL - Nếu dùng giao diện GUI của Bridge], bảo đảm bạn đã có **Zenity** (thường mặc định đã có nếu đã cài Steam).
+2. **[OPTIONAL - Nếu dùng giao diện GUI của Bridge]** bảo đảm bạn đã có **Zenity** (thường mặc định đã có nếu đã cài Steam).
 3. Chuột phải (L2) vào file `gerosaga-linux-bridge` tại thư mục Bridge và chọn *Run In Konsole*. Hoặc mở terminal tại thư mục Bridge và chạy `./gerosaga-linux-bridge`. Nếu trình quản lý tệp không giữ quyền thực thi, chạy `bash gerosaga-linux-bridge`.
 4. Chọn **Cài bản Việt hóa** rồi chọn thư mục bộ cài đã giải nén ở [bước 3](#buoc-3).
 5. Làm theo các bước trong bộ cài
