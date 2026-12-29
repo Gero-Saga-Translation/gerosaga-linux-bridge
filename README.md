@@ -4,9 +4,9 @@ Bộ Bash script hỗ trợ cài và gỡ bản Việt hóa của nhóm **Gero S
 
 ## Cài đặt ban đầu (Setup)
 1. **[OPTIONAL - Nếu trên Steam Deck]** Chuyển sang [Desktop Mode](https://www.youtube.com/watch?v=FAf2s99-iik).
-2. [Tải bản Việt hóa](#) và [release mới nhất của repo này](https://github.com/Gero-Saga-Translation/gerosaga-linux-bridge/releases).
+2. [Tải bản Việt hóa](https://gerosaga.com/post/hoan-thanh-steinsgate-viet-hoa-5#muc-huong-dan-tai-ve) và [release mới nhất của repo này](https://github.com/Gero-Saga-Translation/gerosaga-linux-bridge/releases).
 <a name="buoc-3"></a>
-3. Giải nén cả hai file vừa tải được trên.
+3. Giải nén cả hai file vừa tải được trên, file Việt hoá sẽ có password.
 4. Tải và cài đặt bản tiếng Anh của **Steins;Gate** trên Steam, chuột phải vào game, chọn Properties, ở tab Compatibility chọn phiên bản Proton mới nhất.
 5. Mở game một lần rồi thoát. Chỉ cần launcher hiện ra và bấm `Quit game` là được
 
@@ -15,8 +15,8 @@ Bộ Bash script hỗ trợ cài và gỡ bản Việt hóa của nhóm **Gero S
 1. Bảo đảm bản đã có **Protontricks**, nếu chưa thì cài **Protontricks** từ Discover. Trên Linux desktop, cài Protontricks từ trình quản lý gói hoặc Flathub.
 2. **[OPTIONAL - Nếu dùng giao diện GUI của Bridge]** bảo đảm bạn đã có **Zenity** (thường mặc định đã có nếu đã cài Steam).
 3. Chuột phải (L2) vào file `gerosaga-linux-bridge` tại thư mục Bridge và chọn *Run In Konsole*. Hoặc mở terminal tại thư mục Bridge và chạy `./gerosaga-linux-bridge`. Nếu trình quản lý tệp không giữ quyền thực thi, chạy `bash gerosaga-linux-bridge`.
-4. Chọn **Cài bản Việt hóa** rồi chọn thư mục bộ cài đã giải nén ở [bước 3](#buoc-3).
-5. Làm theo các bước trong bộ cài
+4. Chọn **Cài bản Việt hóa** rồi chọn thư mục bộ cài đã giải nén ở [bước 3 ở Cài đặt ban đầu](#buoc-3).
+5. Làm theo các bước trong bộ cài.
 - Nếu đường dẫn game không được điền tự động trong bộ cài, điền `Z:/home/<USERNAME>/.steam/root/steamapps/common/STEINS;GATE` nếu game được cài vào ổ internal.
 - Nếu game được cài vào thẻ SD card, đường dẫn sẽ là `Z:/run/media/<USERNAME>/<so-ngau-nhien>/steamapps/common/STEINS;GATE`. Bạn sẽ phải vào thư mục để tìm xem `<so-ngau-nhien>` chính xác là số mấy.
 6. Khi bridge báo Proton đã được cấu hình, mở Steam và bấm **Play**.
